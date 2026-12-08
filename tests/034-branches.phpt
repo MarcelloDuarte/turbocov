@@ -26,6 +26,10 @@ foreach (\turbocov\get_executable_branches([$file])[$file] as $function => $rang
     echo $function, ': ', count($ranges), ' branches ', json_encode($ranges), "\n";
 }
 
+$executable = array_keys(\turbocov\get_executable_lines([$file])[$file]);
+sort($executable);
+echo 'executable lines ', json_encode($executable), "\n";
+
 \turbocov\start();
 either(true, false);
 show('either(true, false)', \turbocov\stop_with_branches(), $file);
@@ -50,6 +54,7 @@ echo 'stop() gives the lines only: ', json_encode(\turbocov\stop()[$file]), "\n"
 either: 5 branches [[5,5],[6,6],[6,6],[7,7],[10,10]]
 count_up: 7 branches [[15,17],[18,18],[18,18],[18,18],[17,18],[17,17],[21,21]]
 never_called: 3 branches [[26,26],[26,26],[26,26]]
+executable lines [5,6,7,10,15,17,18,21,26,28]
 either(true, false)
   lines [5,7]
   either [0,2,3]

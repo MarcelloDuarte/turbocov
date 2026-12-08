@@ -19,6 +19,22 @@ static bool tc_ensure_can_collect(void)
 	return true;
 }
 
+/* Without the setting no code has the probes that mark a branch. The result would be empty, and it would look valid. */
+static bool tc_ensure_branches(void)
+{
+	if (tc_threads_refuse()) {
+		return false;
+	}
+
+	if (!tc_ini_branches) {
+		zend_throw_exception(tc_exception_ce, "turbocov cannot collect branches: turbocov.branches is 0", 0);
+
+		return false;
+	}
+
+	return true;
+}
+
 /* {{{ void ensure_can_collect() */
 PHP_NAMED_FUNCTION(tc_function_ensure_can_collect)
 {
@@ -151,6 +167,11 @@ PHP_NAMED_FUNCTION(tc_function_stop_with_branches)
 
 	ZEND_PARSE_PARAMETERS_NONE();
 
+	/* The collection stays on, so stop() can still give the lines. */
+	if (!tc_ensure_branches()) {
+		RETURN_THROWS();
+	}
+
 	if (!tc_end_collection() && EG(exception)) {
 		RETURN_THROWS();
 	}
@@ -212,7 +233,7 @@ PHP_NAMED_FUNCTION(tc_function_get_executable_branches)
 		Z_PARAM_ARRAY_HT(files)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (tc_threads_refuse()) {
+	if (!tc_ensure_branches()) {
 		RETURN_THROWS();
 	}
 

@@ -6,7 +6,8 @@ the body of a loop. These are the basic blocks of the control flow graph that PH
 Code that cannot run is not a branch.
 
 The setting is read when PHP starts, like `turbocov.collect_paths`. It is off by default, and line coverage is
-the same with it and without it.
+the same with it and without it. While it is off, `stop_with_branches()` and `get_executable_branches()` throw
+`\turbocov\CannotCollectException`.
 
 ```php
 \turbocov\start();

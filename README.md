@@ -109,7 +109,7 @@ turbocov does not replace the instruction loop of PHP. Code without probes runs 
     '/absolute/path/File.php',
 );
 
-// With turbocov.branches=1, see docs/branch-mode.md
+// With turbocov.branches=1, see docs/branch-mode.md. Without the setting these two throw \turbocov\CannotCollectException
 \turbocov\stop_with_branches();      // stop the collection; 'lines' as stop() gives, 'branches' => file => function => numbers of the branches that ran
 \turbocov\get_executable_branches(   // file => function => [first line, last line] for each branch of the given files
     ['/absolute/path/File.php'],
