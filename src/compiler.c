@@ -64,6 +64,8 @@ void tc_fill_ignored_opcodes(void)
 	}
 }
 
+static void tc_functions_dtor(zval *zv);
+
 /* Returns the record of a whitelisted file, or NULL. */
 static tc_file *tc_file_for(zend_string *filename)
 {
@@ -85,6 +87,7 @@ static tc_file *tc_file_for(zend_string *filename)
 		file = pecalloc(1, sizeof(tc_file), 1);
 		file->name = zend_string_copy(filename);
 		zend_hash_init(&file->lines, 64, NULL, NULL, 1);
+		zend_hash_init(&file->functions, 8, NULL, tc_functions_dtor, 1);
 	}
 
 	/* zend_hash_add_ptr() does not accept NULL, which is the value for a file that is not selected. */
@@ -101,7 +104,68 @@ static void tc_files_dtor(zval *zv)
 	if (file) {
 		zend_string_release(file->name);
 		zend_hash_destroy(&file->lines);
+		zend_hash_destroy(&file->functions);
 		pefree(file, 1);
+	}
+}
+
+static void tc_functions_dtor(zval *zv)
+{
+	tc_function *function = Z_PTR_P(zv);
+
+	zend_string_release_ex(function->name, 1);
+	pefree(function->lines, 1);
+	pefree(function, 1);
+}
+
+/* The name of a function in the report of branches: "Class::method", the name of the function or of the closure, or "{main}". */
+static zend_string *tc_function_name(const zend_op_array *op_array, uint32_t copy)
+{
+	const char *scope = op_array->scope ? ZSTR_VAL(op_array->scope->name) : "";
+	const char *name = op_array->function_name ? ZSTR_VAL(op_array->function_name) : "{main}";
+	char number[16] = "";
+	zend_string *result;
+	size_t length;
+
+	if (copy > 1) {
+		snprintf(number, sizeof(number), "#%u", copy);
+	}
+
+	length = strlen(scope) + (*scope ? 2 : 0) + strlen(name) + strlen(number);
+	result = zend_string_alloc(length, 1);
+	snprintf(ZSTR_VAL(result), length + 1, "%s%s%s%s", scope, *scope ? "::" : "", name, number);
+
+	return result;
+}
+
+/*
+ * Gives the branches of an op array to its file. This function takes the array of lines.
+ * PHP can compile the same code more than one time, for example a file that a script includes two times. Such code keeps one set of branches.
+ * Two functions of one file can have the same name: closures on one line, methods of anonymous classes. The later one gets a number.
+ */
+static tc_function *tc_function_for(tc_file *file, const zend_op_array *op_array, uint32_t count, uint32_t *lines)
+{
+	for (uint32_t copy = 1; ; copy++) {
+		zend_string *name = tc_function_name(op_array, copy);
+		tc_function *function = zend_hash_find_ptr(&file->functions, name);
+
+		if (!function) {
+			function = pecalloc(1, sizeof(tc_function), 1);
+			function->name = name;
+			function->count = count;
+			function->lines = lines;
+			zend_hash_add_ptr(&file->functions, name, function);
+
+			return function;
+		}
+
+		zend_string_release_ex(name, 1);
+
+		if (function->count == count && memcmp(function->lines, lines, 2 * count * sizeof(uint32_t)) == 0) {
+			pefree(lines, 1);
+
+			return function;
+		}
 	}
 }
 
@@ -208,6 +272,8 @@ static tc_unit *tc_install_probes(zend_op_array *op_array, tc_file *file)
 	zend_op *limit = op_array->opcodes + op_array->last;
 	tc_unit *unit = pecalloc(1, sizeof(tc_unit), 1);
 	uint32_t last_line = 0;
+	uint32_t *branch_lines = NULL;
+	uint32_t branches = 0;
 	zval uncovered;
 
 	ZVAL_LONG(&uncovered, TC_UNCOVERED);
@@ -222,6 +288,10 @@ static tc_unit *tc_install_probes(zend_op_array *op_array, tc_file *file)
 	memset(&cfg, 0, sizeof(zend_cfg));
 	zend_build_cfg(&arena, op_array, 0, &cfg);
 
+	if (tc_ini_branches) {
+		branch_lines = pecalloc(2 * (size_t) cfg.blocks_count + 2, sizeof(uint32_t), 1);
+	}
+
 	/* The type of blocks_count is int before PHP 8.6 and uint32_t since PHP 8.6. */
 	for (uint32_t i = 0; i < (uint32_t) cfg.blocks_count; i++) {
 		zend_basic_block *block = &cfg.blocks[i];
@@ -231,6 +301,10 @@ static tc_unit *tc_install_probes(zend_op_array *op_array, tc_file *file)
 		uint32_t probed_line = 0;
 		uint32_t operand_line;
 		bool consumers = false;
+		zend_op *entry = NULL;   /* the first opcode that runs each time the block runs */
+		tc_probe *marker = NULL; /* the probe that tells that the block ran */
+		uint32_t first_line = 0;
+		uint32_t final_line = 0;
 
 		/* PCOV does not report unreachable code, and such code cannot run. */
 		if (!(block->flags & ZEND_BB_REACHABLE)) {
@@ -243,6 +317,10 @@ static tc_unit *tc_install_probes(zend_op_array *op_array, tc_file *file)
 		last_line = 0;
 
 		for (; opline < end; opline++) {
+			if (!entry && opline->opcode != ZEND_RECV && opline->opcode != ZEND_RECV_INIT && opline->opcode != ZEND_RECV_VARIADIC) {
+				entry = opline;
+			}
+
 			if (zend_bitset_in(tc_ignored_opcodes, opline->opcode)) {
 				/* A call that passes N arguments starts after the Nth RECV opcode. */
 				if (opline->opcode == ZEND_RECV || opline->opcode == ZEND_RECV_INIT || opline->opcode == ZEND_RECV_VARIADIC) {
@@ -258,6 +336,14 @@ static tc_unit *tc_install_probes(zend_op_array *op_array, tc_file *file)
 
 			zend_hash_index_add(&file->lines, opline->lineno, &uncovered);
 			last_line = opline->lineno;
+
+			if (first_line == 0 || opline->lineno < first_line) {
+				first_line = opline->lineno;
+			}
+
+			if (opline->lineno > final_line) {
+				final_line = opline->lineno;
+			}
 
 			if (block_entry || opline->lineno != probed_line) {
 				consumers = opline->lineno == operand_line && tc_line_has_only_consumers(opline, end);
@@ -288,11 +374,38 @@ static tc_unit *tc_install_probes(zend_op_array *op_array, tc_file *file)
 				block_entry = false;
 				probed_line = opline->lineno;
 				tc_stat_probes++;
+
+				if (!marker) {
+					marker = probe;
+				}
 			}
 
 			/* PCOV does not count the constructor call of a "new" expression as executable. */
 			if (opline->opcode == ZEND_NEW && opline + 1 < end && (opline + 1)->opcode == ZEND_DO_FCALL) {
 				opline++;
+			}
+		}
+
+		/*
+		 * A branch is a block that can run. The first probe of the block tells that it ran.
+		 * A block that has no probe for a line gets a probe that only marks the branch.
+		 */
+		if (branch_lines) {
+			if (!marker && entry && unit->index[entry - op_array->opcodes] == 0) {
+				marker = &unit->probes[unit->count];
+				marker->handler = entry->handler;
+				marker->opnum = (uint32_t) (entry - op_array->opcodes);
+				marker->line = 0;
+				marker->state = TC_ARMED;
+
+				unit->index[marker->opnum] = ++unit->count;
+				entry->handler = tc_probe_label;
+			}
+
+			if (marker) {
+				marker->branch = ++branches;
+				branch_lines[2 * branches - 2] = first_line ? first_line : entry->lineno;
+				branch_lines[2 * branches - 1] = final_line ? final_line : entry->lineno;
 			}
 		}
 
@@ -302,6 +415,12 @@ static tc_unit *tc_install_probes(zend_op_array *op_array, tc_file *file)
 	}
 
 	zend_arena_destroy(arena);
+
+	if (branches > 0) {
+		unit->function = tc_function_for(file, op_array, branches, branch_lines);
+	} else if (branch_lines) {
+		pefree(branch_lines, 1);
+	}
 
 	return unit;
 }

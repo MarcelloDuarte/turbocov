@@ -22,10 +22,13 @@ try {
 bool(true)
 bool(true)
 bool(true)
+turbocov\compile_file
 turbocov\ensure_can_collect
 turbocov\get_debug_info
+turbocov\get_executable_branches
 turbocov\get_executable_lines
 turbocov\get_status
 turbocov\start
 turbocov\stop
+turbocov\stop_with_branches
 turbocov\get_executable_lines(): Argument #1 ($files) must be of type array, string given
