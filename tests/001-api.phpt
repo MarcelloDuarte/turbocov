@@ -22,7 +22,6 @@ try {
 bool(true)
 bool(true)
 bool(true)
-turbocov\compile_file
 turbocov\ensure_can_collect
 turbocov\get_debug_info
 turbocov\get_executable_branches

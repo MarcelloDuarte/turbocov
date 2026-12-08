@@ -253,64 +253,6 @@ PHP_NAMED_FUNCTION(tc_function_get_executable_branches)
 }
 /* }}} */
 
-/*
- * {{{ bool compile_file(string $file)
- * Compiles a file and does not run it, as opcache_compile_file() does. After that, get_executable_lines() and
- * get_executable_branches() know the file. This is for the files that no test loaded: the report can count them as not covered.
- * The functions of the file are declared, and its classes are not. Use a process that runs no other code.
- */
-PHP_NAMED_FUNCTION(tc_function_compile_file)
-{
-	zend_string *filename;
-	zend_file_handle handle;
-	zend_op_array *volatile op_array = NULL; /* volatile: the jump out of the compiler must not lose the value */
-	zend_execute_data *execute_data_before = EG(current_execute_data);
-	uint32_t compiler_options = CG(compiler_options);
-
-	ZEND_PARSE_PARAMETERS_START(1, 1)
-		Z_PARAM_PATH_STR(filename)
-	ZEND_PARSE_PARAMETERS_END();
-
-	if (tc_threads_refuse()) {
-		RETURN_THROWS();
-	}
-
-	if (!tc_active) {
-		RETURN_FALSE;
-	}
-
-	zend_stream_init_filename_ex(&handle, filename);
-	CG(compiler_options) |= ZEND_COMPILE_WITHOUT_EXECUTION;
-
-	zend_try {
-		op_array = zend_compile_file(&handle, ZEND_INCLUDE);
-	} zend_catch {
-		EG(current_execute_data) = execute_data_before;
-	} zend_end_try();
-
-	CG(compiler_options) = compiler_options;
-	zend_destroy_file_handle(&handle);
-
-	/* A file that PHP cannot parse leaves a ParseError. The caller asked if the file compiles, and the answer is no. */
-	if (EG(exception)) {
-		zend_clear_exception();
-	}
-
-	if (!op_array) {
-		RETURN_FALSE;
-	}
-
-	destroy_op_array(op_array);
-	efree(op_array);
-
-	RETURN_TRUE;
-}
-/* }}} */
-
-ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(tc_arginfo_compile_file, 0, 1, _IS_BOOL, 0)
-	ZEND_ARG_TYPE_INFO(0, file, IS_STRING, 0)
-ZEND_END_ARG_INFO()
-
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(tc_arginfo_get_executable_lines, 0, 1, IS_ARRAY, 0)
 	ZEND_ARG_TYPE_INFO(0, files, IS_ARRAY, 0)
 ZEND_END_ARG_INFO()
@@ -322,7 +264,6 @@ const zend_function_entry tc_functions[] = {
 	ZEND_NS_FENTRY(TURBOCOV_NAME, stop_with_branches, tc_function_stop_with_branches, tc_arginfo_array, 0)
 	ZEND_NS_FENTRY(TURBOCOV_NAME, get_executable_lines, tc_function_get_executable_lines, tc_arginfo_get_executable_lines, 0)
 	ZEND_NS_FENTRY(TURBOCOV_NAME, get_executable_branches, tc_function_get_executable_branches, tc_arginfo_get_executable_lines, 0)
-	ZEND_NS_FENTRY(TURBOCOV_NAME, compile_file, tc_function_compile_file, tc_arginfo_compile_file, 0)
 	ZEND_NS_FENTRY(TURBOCOV_NAME, get_status, tc_function_get_status, tc_arginfo_array, 0)
 	ZEND_NS_FENTRY(TURBOCOV_NAME, get_debug_info, tc_function_get_debug_info, tc_arginfo_get_debug_info, 0)
 	PHP_FE_END

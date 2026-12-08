@@ -25,16 +25,8 @@ of the file. When two functions of a file have the same name, the later one has 
 The first probe of a block tells that the block ran. A block that has no probe for a line gets a probe of its
 own. A probe fires one time between `start()` and `stop()`, so branch mode costs what line coverage costs.
 
-## Files that no code loaded
-
-```php
-\turbocov\compile_file($file); // true when PHP compiled the file
-```
-
-This function compiles a file and does not run it. After that, `get_executable_lines()` and
-`get_executable_branches()` know the file, and a report can count its lines and its branches as not covered.
-PHP declares the functions of the file and not its classes. Use a process that runs no other code.
-
 ## What branch mode does not report
 
 - Which exit of a branch the code took, and which paths through a function ran.
+- The branches of a file that no code loaded. turbocov knows a file after PHP compiled it, the same as for
+  `get_executable_lines()`.

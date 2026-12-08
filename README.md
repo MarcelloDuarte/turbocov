@@ -114,9 +114,6 @@ turbocov does not replace the instruction loop of PHP. Code without probes runs 
 \turbocov\get_executable_branches(   // file => function => [first line, last line] for each branch of the given files
     ['/absolute/path/File.php'],
 );
-\turbocov\compile_file(              // compile a file and do not run it, so its lines and branches are known; true when PHP compiled it
-    '/absolute/path/File.php',
-);
 ```
 
 ## Usage with older PHPUnit
