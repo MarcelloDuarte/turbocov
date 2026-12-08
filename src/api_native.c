@@ -263,7 +263,7 @@ PHP_NAMED_FUNCTION(tc_function_compile_file)
 {
 	zend_string *filename;
 	zend_file_handle handle;
-	zend_op_array *op_array = NULL;
+	zend_op_array *volatile op_array = NULL; /* volatile: the jump out of the compiler must not lose the value */
 	zend_execute_data *execute_data_before = EG(current_execute_data);
 	uint32_t compiler_options = CG(compiler_options);
 
