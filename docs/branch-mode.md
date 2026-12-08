@@ -15,10 +15,13 @@ the same with it and without it. While it is off, `stop_with_branches()` and `ge
 $result = \turbocov\stop_with_branches();
 
 $result['lines'];    // file => line => 1, as stop() gives
-$result['branches']; // file => function => the numbers of the branches that ran since start()
+$result['branches']; // file => function => branch number => 1, for the branches that ran since start()
 
 \turbocov\get_executable_branches($files); // file => function => [first line, last line] of each branch
 ```
+
+The number of a branch is its position in the list that `get_executable_branches()` gives for the function. The first
+branch has the number 0.
 
 A function has the name `Class::method`, the name of the function or of the closure, or `{main}` for the code
 of the file. When two functions of a file have the same name, the later one has `#2` after its name.

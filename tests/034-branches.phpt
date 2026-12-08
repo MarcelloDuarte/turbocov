@@ -17,8 +17,9 @@ function show(string $label, array $result, string $file): void
     echo $label, "\n  lines ", json_encode($lines), "\n";
 
     foreach ($result['branches'][$file] ?? [] as $function => $branches) {
-        sort($branches);
-        echo '  ', $function, ' ', json_encode($branches), "\n";
+        $numbers = array_keys($branches);
+        sort($numbers);
+        echo '  ', $function, ' ', json_encode($numbers), "\n";
     }
 }
 

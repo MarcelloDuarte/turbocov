@@ -90,6 +90,7 @@ static void tc_add_branch(zval *branches, const tc_unit *unit, uint32_t number)
 	zval *functions = zend_hash_find(Z_ARRVAL_P(branches), unit->file->name);
 	zval *numbers;
 	zval created;
+	zval covered;
 
 	if (!functions) {
 		array_init(&created);
@@ -103,7 +104,9 @@ static void tc_add_branch(zval *branches, const tc_unit *unit, uint32_t number)
 		numbers = zend_hash_str_add_new(Z_ARRVAL_P(functions), ZSTR_VAL(name), ZSTR_LEN(name), &created);
 	}
 
-	add_next_index_long(numbers, number);
+	/* Two units can share one function: PHP compiled the same code two times. Thus the same number can come more than one time. */
+	ZVAL_LONG(&covered, TC_COVERED);
+	zend_hash_index_update(Z_ARRVAL_P(numbers), number, &covered);
 }
 
 /* Gives the lines, and the branches when the caller wants them, that ran since start(). Arms the probes again. */
