@@ -120,22 +120,37 @@ static void tc_functions_dtor(zval *zv)
 	pefree(function, 1);
 }
 
-/* The name of a function in the report of branches: "Class::method", the name of the function or of the closure, or "{main}". */
+/*
+ * The name of a function in the report of branches: "Class::method", the name of the function or of the closure, or "{main}".
+ * The name of an anonymous class has a part after a NUL byte: the file, the line and a counter that is different in each process.
+ * The name stops before that part. A closure in a method of such a class has the name of the class in its own name,
+ * "{closure:class@anonymous<that part>::method():12}". Its name continues after that part.
+ */
 static zend_string *tc_function_name(const zend_op_array *op_array, uint32_t copy)
 {
 	const char *scope = op_array->scope ? ZSTR_VAL(op_array->scope->name) : "";
 	const char *name = op_array->function_name ? ZSTR_VAL(op_array->function_name) : "{main}";
+	const char *end = op_array->function_name ? name + ZSTR_LEN(op_array->function_name) : name + strlen(name);
+	const char *method = NULL;
 	char number[16] = "";
 	zend_string *result;
 	size_t length;
+
+	if (name + strlen(name) < end) {
+		method = zend_memnstr(name + strlen(name) + 1, "::", 2, end);
+	}
+
+	if (!method) {
+		method = "";
+	}
 
 	if (copy > 1) {
 		snprintf(number, sizeof(number), "#%u", copy);
 	}
 
-	length = strlen(scope) + (*scope ? 2 : 0) + strlen(name) + strlen(number);
+	length = strlen(scope) + (*scope ? 2 : 0) + strlen(name) + strlen(method) + strlen(number);
 	result = zend_string_alloc(length, 1);
-	snprintf(ZSTR_VAL(result), length + 1, "%s%s%s%s", scope, *scope ? "::" : "", name, number);
+	snprintf(ZSTR_VAL(result), length + 1, "%s%s%s%s%s", scope, *scope ? "::" : "", name, method, number);
 
 	return result;
 }
