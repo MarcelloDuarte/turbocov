@@ -88,6 +88,7 @@ static tc_file *tc_file_for(zend_string *filename)
 		file->name = zend_string_copy(filename);
 		zend_hash_init(&file->lines, 64, NULL, NULL, 1);
 		zend_hash_init(&file->functions, 8, NULL, tc_functions_dtor, 1);
+		zend_hash_init(&file->shapes, 8, NULL, NULL, 1);
 	}
 
 	/* zend_hash_add_ptr() does not accept NULL, which is the value for a file that is not selected. */
@@ -104,6 +105,7 @@ static void tc_files_dtor(zval *zv)
 	if (file) {
 		zend_string_release(file->name);
 		zend_hash_destroy(&file->lines);
+		zend_hash_destroy(&file->shapes);
 		zend_hash_destroy(&file->functions);
 		pefree(file, 1);
 	}
@@ -142,31 +144,47 @@ static zend_string *tc_function_name(const zend_op_array *op_array, uint32_t cop
  * Gives the branches of an op array to its file. This function takes the array of lines.
  * PHP can compile the same code more than one time, for example a file that a script includes two times. Such code keeps one set of branches.
  * Two functions of one file can have the same name: closures on one line, methods of anonymous classes. The later one gets a number.
+ * The table of shapes finds the function in one step. A script can pass thousands of different codes to one eval(), and each is a "{main}" of one file.
  */
 static tc_function *tc_function_for(tc_file *file, const zend_op_array *op_array, uint32_t count, uint32_t *lines)
 {
-	for (uint32_t copy = 1; ; copy++) {
-		zend_string *name = tc_function_name(op_array, copy);
-		tc_function *function = zend_hash_find_ptr(&file->functions, name);
+	size_t size = 2 * (size_t) count * sizeof(uint32_t);
+	zend_string *name = tc_function_name(op_array, 1);
+	zend_ulong shape = zend_string_hash_val(name) ^ zend_hash_func((const char *) lines, size);
+	tc_function *same_key = zend_hash_index_find_ptr(&file->shapes, shape);
+	tc_function *first;
+	tc_function *function;
 
-		if (!function) {
-			function = pecalloc(1, sizeof(tc_function), 1);
-			function->name = name;
-			function->count = count;
-			function->lines = lines;
-			zend_hash_add_ptr(&file->functions, name, function);
-
-			return function;
-		}
-
-		zend_string_release_ex(name, 1);
-
-		if (function->count == count && memcmp(function->lines, lines, 2 * count * sizeof(uint32_t)) == 0) {
+	for (function = same_key; function; function = function->next) {
+		if (function->count == count && memcmp(function->lines, lines, size) == 0 && zend_string_equals(function->first->name, name)) {
+			zend_string_release_ex(name, 1);
 			pefree(lines, 1);
 
 			return function;
 		}
 	}
+
+	function = pecalloc(1, sizeof(tc_function), 1);
+	function->count = count;
+	function->lines = lines;
+	function->next = same_key;
+
+	first = zend_hash_find_ptr(&file->functions, name);
+
+	if (first) {
+		function->first = first;
+		function->name = tc_function_name(op_array, ++first->copies);
+		zend_string_release_ex(name, 1);
+	} else {
+		function->first = function;
+		function->copies = 1;
+		function->name = name;
+	}
+
+	zend_hash_add_ptr(&file->functions, function->name, function);
+	zend_hash_index_update_ptr(&file->shapes, shape, function);
+
+	return function;
 }
 
 /*

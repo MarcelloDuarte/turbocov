@@ -69,13 +69,17 @@
 typedef struct _tc_function {
 	zend_string *name;
 	uint32_t count;
+	uint32_t copies; /* the number of functions of the file with this name. Only the first of them has the value. */
 	uint32_t *lines; /* the first line and the last line of each branch */
+	struct _tc_function *first; /* the first function of the file with this name: it has the name without a number */
+	struct _tc_function *next; /* the next function with the same key in tc_file.shapes */
 } tc_function;
 
 typedef struct _tc_file {
 	zend_string *name;
 	HashTable lines; /* executable line => TC_UNCOVERED */
 	HashTable functions; /* function name => tc_function */
+	HashTable shapes; /* hash of the function name and of the branch lines => tc_function. The functions table owns the values. */
 	bool waiting;
 } tc_file;
 
